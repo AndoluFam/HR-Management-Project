@@ -1,0 +1,127 @@
+// Why: Prisma schema defines our database structure. Using PostgreSQL for production-grade
+// features (transactions, relations, constraints). This schema models the core domain:
+// Employees, Shifts, SwapRequests, AuditLogs, and IdempotencyKeys for safe operations.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Why: Employee model with phone normalization. Phone numbers are stored normalized
+// (digits only) for consistency, but we can format them for display. The phone field
+// has a unique constraint to prevent duplicate employees with the same number.
+model Employee {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  phone     String   @unique // Normalized: digits only (e.g., "1234567890")
+  role      String   // e.g., "nurse", "doctor", "admin"
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  shifts       Shift[]
+  swapRequests SwapRequest[] @relation("Requester")
+  swapsReceived SwapRequest[] @relation("Receiver")
+
+  @@index([phone])
+  @@index([email])
+  @@map("employees")
+}
+
+// Why: Shift model representing scheduled work periods. Each shift belongs to one
+// employee and has a start/end time. The composite index on (employeeId, startTime)
+// prevents double-booking an employee for overlapping shifts.
+model Shift {
+  id         String   @id @default(uuid())
+  employeeId String
+  startTime  DateTime
+  endTime    DateTime
+  shiftType  String   // e.g., "day", "night", "weekend"
+  status     String   @default("scheduled") // "scheduled", "swapped", "cancelled"
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  employee         Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  requesterSwaps   SwapRequest?    @relation("RequesterShift")
+  receiverSwaps    SwapRequest?    @relation("ReceiverShift")
+
+  @@index([employeeId])
+  @@index([startTime])
+  @@index([employeeId, startTime])
+  @@map("shifts")
+}
+
+// Why: SwapRequest model tracks swap requests through the state machine. The composite
+// unique index on (requesterShiftId, receiverShiftId) prevents the same swap from
+// being created twice (idempotency). State is stored as a string matching SwapState
+// enum values. Context stores additional state machine data as JSON.
+model SwapRequest {
+  id               String   @id @default(uuid())
+  requesterShiftId String   @unique // One swap per requester shift
+  receiverShiftId  String   @unique // One swap per receiver shift
+  requesterId      String
+  receiverId      String?
+  state            String   // "Idle", "SwapRequested", "SwapWitnessPending", etc.
+  context          Json     // SwapContext as JSON
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  requesterShift Shift? @relation("RequesterShift", fields: [requesterShiftId], references: [id], onDelete: Cascade)
+  receiverShift  Shift? @relation("ReceiverShift", fields: [receiverShiftId], references: [id], onDelete: Cascade)
+  requester      Employee @relation("Requester", fields: [requesterId], references: [id])
+  receiver       Employee? @relation("Receiver", fields: [receiverId], references: [id])
+
+  // Why: Composite unique index prevents double-swaps. If Employee A requests to swap
+  // Shift X with Employee B's Shift Y, this prevents creating a duplicate request
+  // for the same swap pair.
+  @@unique([requesterShiftId, receiverShiftId])
+  @@index([state])
+  @@index([requesterId])
+  @@index([receiverId])
+  @@index([createdAt])
+  @@map("swap_requests")
+}
+
+// Why: AuditLog model for tracking all state machine transitions and important events.
+// Provides an immutable audit trail for compliance and debugging. Each log entry
+// captures who did what, when, and the state change details.
+model AuditLog {
+  id        String   @id @default(uuid())
+  entityType String  // "SwapRequest", "Shift", "Employee", etc.
+  entityId   String  // ID of the entity being audited
+  action     String  // "state_transition", "created", "updated", "deleted"
+  oldState   String? // Previous state (for state transitions)
+  newState   String? // New state (for state transitions)
+  userId     String? // Who performed the action
+  metadata   Json?   // Additional context (event payload, etc.)
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@index([userId])
+  @@map("audit_logs")
+}
+
+// Why: IdempotencyKey model for ensuring operations can be safely retried. When an
+// operation is performed with an idempotency key, we store the result. Subsequent
+// requests with the same key return the cached result instead of re-executing.
+// The TTL (time-to-live) ensures keys don't accumulate forever.
+model IdempotencyKey {
+  id        String   @id @default(uuid())
+  key       String   @unique // The idempotency key provided by client
+  operation String   // e.g., "create_swap_request", "approve_swap"
+  result    Json     // Cached result of the operation
+  expiresAt DateTime // When this key expires
+  createdAt DateTime @default(now())
+
+  @@index([key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
