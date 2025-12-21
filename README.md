@@ -1,3 +1,5 @@
+This project is something inspired by my time working in hospitality, and seeing people usually coming up to me and asking me for my schedule, and they have to grab my ID & their ID, and go to the manager to ask them to formally swap a shift was incomprehensible to me. Therefore, I wanted to try creating a bot that can act as like a witness between two employees, and so just notify the manager that there's a request for shift swapping. I hope that this could possibly be roll out for small family business that find it too bothersome to buy and set up a full-HR comprehensive program. This should be like quick and easy. But since I don't have a way to implement it yet, so I put it here. Thanks for reading so far, and I hope you can reproduce what I did!
+
 ## HR-Management-Project Phase 1-6
 
 📅 Employee Scheduling & Decision Support System (DSS) or A.K.A 🤖 Scheduling Witness Bot (MVP)
