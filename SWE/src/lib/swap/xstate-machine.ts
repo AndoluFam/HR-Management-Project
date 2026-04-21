@@ -6,7 +6,7 @@
  */
 
 import { createMachine, assign, type ActorRefFrom } from "xstate";
-import type { SwapContext } from "./types";
+import type { SwapContext, SwapState } from "./types";
 
 /**
  * Why: XState machine definition. The machine is a pure configuration object
@@ -190,7 +190,7 @@ export const swapMachine = createMachine(
         history: ({ context, event }) => [
           ...(context.history || []),
           {
-            state: "", // Will be set by the state value
+            state: "Idle" as SwapState, // Temporary placeholder as XState handles state inherently
             timestamp: Date.now(),
             event: event.type,
           },

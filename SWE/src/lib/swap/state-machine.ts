@@ -46,12 +46,15 @@ export class SwapStateMachine {
    * or throws if transition is invalid (fail-fast principle).
    */
   transition(event: SwapEvent): SwapStateMachineState {
-    const newState = this.getNextState(event);
-
-    // Why: Idempotency check - if event doesn't change state, return current state.
-    if (newState === this.currentState) {
+    // Why: Idempotency check - if we just processed this exact event type, return current state.
+    // This prevents duplicate history entries for network retries and handles idempotency without
+    // cluttering the state transition logic.
+    const lastHistory = this.context.history[this.context.history.length - 1];
+    if (lastHistory && lastHistory.event === event.type) {
       return this.getState();
     }
+
+    const newState = this.getNextState(event);
 
     // Why: Update state and context atomically. Context updates are state-specific.
     this.currentState = newState;
@@ -122,7 +125,7 @@ export class SwapStateMachine {
    * Why: Update context based on event and new state. Each event may add data
    * to context. This is where we extract and store event payloads for later use.
    */
-  private updateContext(event: SwapEvent, newState: SwapState): void {
+  private updateContext(event: SwapEvent, _newState: SwapState): void {
     // Why: Update timestamp on every state change for audit trail.
     this.context.timestamp = Date.now();
 

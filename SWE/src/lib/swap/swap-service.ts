@@ -127,7 +127,7 @@ export class SwapService {
     return {
       id: swapRequest.id,
       state: swapRequest.state as SwapState,
-      context: swapRequest.context as SwapContext,
+      context: swapRequest.context as unknown as SwapContext,
     };
   }
 
@@ -150,17 +150,23 @@ export class SwapService {
     // Need to restore state machine to current database state
     const stateMachine = this.restoreStateMachine(
       swapRequest.state,
-      swapRequest.context as SwapContext
+      swapRequest.context as unknown as SwapContext
     );
 
     // Why: Transition based on witness confirmation
     let newState;
     if (input.confirmed) {
-      // If in SwapRequested, transition to SwapWitnessPending
+      // If in SwapRequested, transition to SwapWitnessPending first,
+      // then immediately to ManagerApprovalPending to complete the acceptance
       if (swapRequest.state === "SwapRequested") {
-        newState = stateMachine.transition({
+        stateMachine.transition({
           type: "WITNESS_REQUIRED",
           witnessId: input.witnessId,
+        });
+        newState = stateMachine.transition({
+          type: "WITNESS_CONFIRMED",
+          witnessId: input.witnessId,
+          confirmed: true,
         });
       } else {
         // Already in SwapWitnessPending, confirm to move to ManagerApprovalPending
@@ -212,7 +218,7 @@ export class SwapService {
     return {
       id: updated.id,
       state: updated.state as SwapState,
-      context: updated.context as SwapContext,
+      context: updated.context as unknown as SwapContext,
     };
   }
 
@@ -241,7 +247,7 @@ export class SwapService {
     // Why: Initialize state machine with current state
     const stateMachine = this.restoreStateMachine(
       swapRequest.state,
-      swapRequest.context as SwapContext
+      swapRequest.context as unknown as SwapContext
     );
 
     // Why: Transition to Approved
@@ -283,7 +289,7 @@ export class SwapService {
     return {
       id: updated.id,
       state: updated.state as SwapState,
-      context: updated.context as SwapContext,
+      context: updated.context as unknown as SwapContext,
     };
   }
 
@@ -310,10 +316,12 @@ export class SwapService {
     }
 
     // Why: Find the most recent pending swap request for this employee
-    // where they are the receiver (witness)
+    // where their shift is the target (receiverShift)
     const swapRequest = await this.prisma.swapRequest.findFirst({
       where: {
-        receiverId: employee.id,
+        receiverShift: {
+          employeeId: employee.id,
+        },
         state: {
           in: ["SwapRequested", "SwapWitnessPending"],
         },

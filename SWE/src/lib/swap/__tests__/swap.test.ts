@@ -148,23 +148,22 @@ describe("SwapService - Full Swap Flow", () => {
     });
 
     it("Step 2: Bob (witness) accepts the swap request", async () => {
-      // Why: Test witnessAccept method. Bob accepts the swap, moving state to SwapWitnessPending.
-      // First, require witness (moves to SwapWitnessPending)
-      let result = await swapService.witnessAccept({
+      // Why: Test witnessAccept method. Bob accepts the swap, moving state directly to ManagerApprovalPending.
+      const result = await swapService.witnessAccept({
         swapRequestId,
         witnessId: bob.id,
         confirmed: true,
       });
 
       expect(result).toBeDefined();
-      expect(result.state).toBe("SwapWitnessPending");
+      expect(result.state).toBe("ManagerApprovalPending");
 
       // Verify SwapRequest state updated
       const swapRequest = await prisma.swapRequest.findUnique({
         where: { id: swapRequestId },
       });
 
-      expect(swapRequest?.state).toBe("SwapWitnessPending");
+      expect(swapRequest?.state).toBe("ManagerApprovalPending");
       expect(swapRequest?.receiverId).toBe(bob.id);
 
       // Verify AuditLog entry
@@ -173,24 +172,15 @@ describe("SwapService - Full Swap Flow", () => {
           entityType: "SwapRequest",
           entityId: swapRequestId,
           action: "state_transition",
-          newState: "SwapWitnessPending",
+          newState: "ManagerApprovalPending",
         },
         orderBy: { createdAt: "desc" },
       });
 
       expect(auditLog).toBeDefined();
       expect(auditLog?.oldState).toBe("SwapRequested");
-      expect(auditLog?.newState).toBe("SwapWitnessPending");
+      expect(auditLog?.newState).toBe("ManagerApprovalPending");
       expect(auditLog?.userId).toBe(bob.id);
-
-      // Step 2b: Bob confirms witness (moves to ManagerApprovalPending)
-      result = await swapService.witnessAccept({
-        swapRequestId,
-        witnessId: bob.id,
-        confirmed: true,
-      });
-
-      expect(result.state).toBe("ManagerApprovalPending");
     });
 
     it("Step 3: Manager approves the swap", async () => {
