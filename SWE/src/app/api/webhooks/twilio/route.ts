@@ -160,96 +160,26 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Why: Find the most recent SwapRequest in SwapRequested or SwapWitnessPending state
-      // Both states can be transitioned to ManagerApprovalPending when user replies 'YES'
-      const swapRequest = await prisma.swapRequest.findFirst({
-        where: {
-          state: {
-            in: ["SwapRequested", "SwapWitnessPending"],
-          },
-        },
-        orderBy: {
-          createdAt: "desc",
-        },
-      });
+      try {
+        // Why: Use SwapService to handle everything: lookup, state transition, persistence
+        await swapService.processReply(fromPhone, "YES");
+      } catch (error: any) {
+        console.error("Error processing swap acceptance:", error);
 
-      if (!swapRequest) {
-        return new NextResponse(
-          `<?xml version="1.0" encoding="UTF-8"?>
+        // Handle specific "not found" error gracefully with SMS reply
+        if (error.message.includes("No pending swap request found")) {
+          return new NextResponse(
+            `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Message>No pending swaps found.</Message>
 </Response>`,
-          {
-            status: 200,
-            headers: { "Content-Type": "text/xml" },
-          }
-        );
-      }
-
-      // Why: Use SwapService to handle state transitions properly
-      // For both SwapRequested and SwapWitnessPending, transition to ManagerApprovalPending
-      try {
-        // Why: Restore state machine from current database state
-        const stateMachine = swapService.restoreStateMachine(
-          swapRequest.state,
-          swapRequest.context as any
-        );
-
-        let newState;
-        if (swapRequest.state === "SwapRequested") {
-          // Why: If in SwapRequested, first transition to SwapWitnessPending
-          stateMachine.transition({
-            type: "WITNESS_REQUIRED",
-            witnessId: employee.id,
-          });
-          // Then transition to ManagerApprovalPending
-          newState = stateMachine.transition({
-            type: "WITNESS_CONFIRMED",
-            witnessId: employee.id,
-            confirmed: true,
-          });
-        } else if (swapRequest.state === "SwapWitnessPending") {
-          // Why: If already in SwapWitnessPending, transition directly to ManagerApprovalPending
-          newState = stateMachine.transition({
-            type: "WITNESS_CONFIRMED",
-            witnessId: employee.id,
-            confirmed: true,
-          });
-        } else {
-          throw new Error(`Unexpected state: ${swapRequest.state}`);
+            {
+              status: 200,
+              headers: { "Content-Type": "text/xml" },
+            }
+          );
         }
 
-        // Why: Persist state change in transaction
-        await prisma.$transaction(async (tx) => {
-          await tx.swapRequest.update({
-            where: { id: swapRequest.id },
-            data: {
-              state: newState.state,
-              context: newState.context as object,
-              receiverId: employee.id,
-            },
-          });
-
-          // Why: Create audit log entry
-          await tx.auditLog.create({
-            data: {
-              entityType: "SwapRequest",
-              entityId: swapRequest.id,
-              action: "state_transition",
-              oldState: swapRequest.state,
-              newState: newState.state,
-              userId: employee.id,
-              metadata: {
-                event: "WITNESS_CONFIRMED",
-                confirmed: true,
-                acceptedBy: employee.name,
-                acceptedByPhone: normalizedPhone,
-              },
-            },
-          });
-        });
-      } catch (error) {
-        console.error("Error processing swap acceptance:", error);
         return new NextResponse(
           `<?xml version="1.0" encoding="UTF-8"?>
 <Response>

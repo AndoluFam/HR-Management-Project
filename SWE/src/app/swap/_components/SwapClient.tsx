@@ -14,7 +14,7 @@ interface SwapClientProps {
   token: string;
 }
 
-export default function SwapClient({ employeeId, token }: SwapClientProps) {
+export default function SwapClient({ employeeId, token: _token }: SwapClientProps) {
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
   const [selectedReceiverId, setSelectedReceiverId] = useState<string>("");
   const [showModal, setShowModal] = useState(false);
@@ -125,7 +125,7 @@ export default function SwapClient({ employeeId, token }: SwapClientProps) {
     return (
       <div className="bg-white rounded-lg shadow-sm p-6 text-center">
         <p className="text-gray-600">
-          You don't have any upcoming shifts available for swapping.
+          You don&apos;t have any upcoming shifts available for swapping.
         </p>
       </div>
     );
