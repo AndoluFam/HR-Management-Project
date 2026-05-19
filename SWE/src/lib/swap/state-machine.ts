@@ -17,6 +17,45 @@ export class SwapStateMachine {
   private context: SwapContext;
 
   /**
+   * Why: Declarative transition table. Maps (currentState, eventType) to the next state.
+   * Some transitions are dynamic (payload-dependent) and use a function.
+   * This keeps transition logic DRY and enables easy validity checks in canTransition.
+   */
+  private static readonly TRANSITIONS: Record<
+    SwapState,
+    Partial<Record<SwapEvent["type"], SwapState | ((event: any) => SwapState)>>
+  > = {
+    Idle: {
+      SWAP_REQUESTED: "SwapRequested",
+      RESET: "Idle",
+    },
+    SwapRequested: {
+      WITNESS_REQUIRED: "SwapWitnessPending",
+      CANCEL: "Denied",
+      RESET: "Idle",
+    },
+    SwapWitnessPending: {
+      SMS_RECEIVED: "SwapWitnessPending",
+      WITNESS_CONFIRMED: (event) => (event.confirmed ? "ManagerApprovalPending" : "Denied"),
+      MANAGER_REVIEW_REQUIRED: "ManagerApprovalPending",
+      CANCEL: "Denied",
+      RESET: "Idle",
+    },
+    ManagerApprovalPending: {
+      MANAGER_APPROVED: "Approved",
+      MANAGER_DENIED: "Denied",
+      CANCEL: "Denied",
+      RESET: "Idle",
+    },
+    Approved: {
+      RESET: "Idle",
+    },
+    Denied: {
+      RESET: "Idle",
+    },
+  };
+
+  /**
    * Why: Initialize with Idle state. Context starts empty and accumulates data
    * as events are processed. History tracks all state changes for audit/debugging.
    */
@@ -70,49 +109,14 @@ export class SwapStateMachine {
    * to catch bugs early rather than silently failing.
    */
   private getNextState(event: SwapEvent): SwapState {
-    switch (this.currentState) {
-      case "Idle":
-        if (event.type === "SWAP_REQUESTED") return "SwapRequested";
-        if (event.type === "RESET") return "Idle";
-        break;
+    const transitions = SwapStateMachine.TRANSITIONS[this.currentState];
+    const transition = transitions?.[event.type];
 
-      case "SwapRequested":
-        if (event.type === "WITNESS_REQUIRED") return "SwapWitnessPending";
-        if (event.type === "CANCEL") return "Denied";
-        if (event.type === "RESET") return "Idle";
-        break;
-
-      case "SwapWitnessPending":
-        if (event.type === "SMS_RECEIVED") return "SwapWitnessPending"; // Stay in state, update context
-        if (event.type === "WITNESS_CONFIRMED" && event.confirmed) {
-          return "ManagerApprovalPending";
-        }
-        if (event.type === "WITNESS_CONFIRMED" && !event.confirmed) {
-          return "Denied";
-        }
-        if (event.type === "MANAGER_REVIEW_REQUIRED") {
-          return "ManagerApprovalPending";
-        }
-        if (event.type === "CANCEL") return "Denied";
-        if (event.type === "RESET") return "Idle";
-        break;
-
-      case "ManagerApprovalPending":
-        if (event.type === "MANAGER_APPROVED") return "Approved";
-        if (event.type === "MANAGER_DENIED") return "Denied";
-        if (event.type === "CANCEL") return "Denied";
-        if (event.type === "RESET") return "Idle";
-        break;
-
-      case "Approved":
-        if (event.type === "RESET") return "Idle";
-        // Why: Approved is terminal - no other transitions allowed except reset.
-        break;
-
-      case "Denied":
-        if (event.type === "RESET") return "Idle";
-        // Why: Denied is terminal - no other transitions allowed except reset.
-        break;
+    if (transition) {
+      if (typeof transition === "function") {
+        return transition(event);
+      }
+      return transition;
     }
 
     // Why: Invalid transition - throw error with context for debugging.
@@ -193,42 +197,6 @@ export class SwapStateMachine {
    * UI state (disable buttons for invalid actions) without attempting transition.
    */
   canTransition(eventType: SwapEvent["type"]): boolean {
-    try {
-      // Why: Create a dummy event to test transition validity.
-      // This is a bit of a hack, but keeps the logic DRY.
-      const dummyEvent = this.createDummyEvent(eventType);
-      this.getNextState(dummyEvent);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Why: Helper to create minimal event objects for canTransition checks.
-   * Only used internally for validation, not for actual transitions.
-   */
-  private createDummyEvent(eventType: SwapEvent["type"]): SwapEvent {
-    switch (eventType) {
-      case "SWAP_REQUESTED":
-        return { type: "SWAP_REQUESTED", swapId: "", requesterId: "" };
-      case "WITNESS_REQUIRED":
-        return { type: "WITNESS_REQUIRED", witnessId: "" };
-      case "SMS_RECEIVED":
-        return { type: "SMS_RECEIVED", code: "", phoneNumber: "" };
-      case "WITNESS_CONFIRMED":
-        return { type: "WITNESS_CONFIRMED", witnessId: "", confirmed: true };
-      case "MANAGER_REVIEW_REQUIRED":
-        return { type: "MANAGER_REVIEW_REQUIRED", managerId: "" };
-      case "MANAGER_APPROVED":
-        return { type: "MANAGER_APPROVED", managerId: "" };
-      case "MANAGER_DENIED":
-        return { type: "MANAGER_DENIED", managerId: "", denialReason: "" };
-      case "CANCEL":
-        return { type: "CANCEL", reason: "" };
-      case "RESET":
-        return { type: "RESET" };
-    }
+    return !!SwapStateMachine.TRANSITIONS[this.currentState]?.[eventType];
   }
 }
-
