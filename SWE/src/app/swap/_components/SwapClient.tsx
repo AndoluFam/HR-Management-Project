@@ -35,9 +35,11 @@ export default function SwapClient({ employeeId, token: _token }: SwapClientProp
   );
 
   // Why: Fetch all employees to show in the co-worker selection dropdown.
+  // Using a 5-minute staleTime as the employee list is relatively static.
   const { data: employees, isLoading: employeesLoading } =
     trpc.employee.getAll.useQuery(undefined, {
       refetchOnMount: false,
+      staleTime: 5 * 60 * 1000, // 5 minutes
     });
 
   // Why: Filter out the current user from the employee list
